@@ -1,0 +1,17 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div id="content-main" style="max-width: 720px">
+    <p>Pegá los teléfonos de las personas que <strong>ya tenían chat con vos</strong> antes de prender la automatización
+       (pacientes, contactos, consultas anteriores). Esas personas <strong>no van a recibir la bienvenida ni el archivo</strong>
+       aunque escriban de nuevo. Uno por línea o separados por coma; con o sin +, espacios o guiones.</p>
+    <p style="color:#666">Ejemplo: <code>5492915551234</code> &nbsp;/&nbsp; <code>+54 9 291 555-1234</code>. Usá siempre el código del país.</p>
+    <form method="post">
+        {% csrf_token %}
+        <textarea name="telefonos" rows="12" style="width:100%; font-family: monospace" placeholder="5492915551234&#10;5492915559876"></textarea>
+        <p style="margin-top:12px">
+            <button type="submit" class="button default" style="cursor:pointer">Cargar como chats existentes</button>
+            <a href="{% url 'admin:wa_coexistencia_lineawhatsapp_changelist' %}" style="margin-left:12px">Cancelar</a>
+        </p>
+    </form>
+</div>
+{% endblock %}

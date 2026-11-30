@@ -21,7 +21,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from directorio.models import Pais
 
-from .models import ConfiguracionWhatsApp, ContactoWhatsApp, EventoWebhook, MensajeRecibido
+from .models import ConfiguracionWhatsApp, ContactoLinea, ContactoWhatsApp, EventoWebhook, LineaWhatsApp, MensajeRecibido
 from .views import GRAPH, PHONE_NUMBER_ID
 
 logger = logging.getLogger(__name__)
@@ -77,10 +77,11 @@ def pais_del_telefono(telefono):
     return mejor[1] if mejor else None
 
 
-def _enviar(token, telefono, contenido):
-    """Manda un mensaje por la API. Devuelve (True, '') si Meta lo aceptó, o (False, motivo)."""
+def _enviar(token, telefono, contenido, numero_id=PHONE_NUMBER_ID):
+    """Manda un mensaje por la API desde `numero_id` (por defecto el de LATAM). Devuelve (True, '') si Meta lo
+    aceptó, o (False, motivo)."""
     r = requests.post(
-        f'{GRAPH}/{PHONE_NUMBER_ID}/messages',
+        f'{GRAPH}/{numero_id}/messages',
         headers={'Authorization': f'Bearer {token}'},
         json={'messaging_product': 'whatsapp', 'recipient_type': 'individual', 'to': telefono, **contenido},
         timeout=15,
@@ -175,17 +176,38 @@ def recibir(request):
         _anotar(request, 'json_invalido', 'el cuerpo del aviso no es JSON')
         return HttpResponse(status=400)
 
-    nuevos, fallos, numeros = 0, 0, set()
+    nuevos, fallos, ignorados, numeros = 0, 0, 0, set()
+    lineas = {}   # ID de número -> LineaWhatsApp (o None), para no repetir la consulta en un mismo aviso
     for entrada in datos.get('entry') or []:
         for cambio in entrada.get('changes') or []:
             valor = cambio.get('value') or {}
-            numero = (valor.get('metadata') or {}).get('phone_number_id')
+            numero = str((valor.get('metadata') or {}).get('phone_number_id') or '')
             if numero:
-                numeros.add(str(numero))
+                numeros.add(numero)
+            # Un número que no es el de LATAM responde con SU línea; si no tiene, no se le responde nada (antes se
+            # respondía desde el de LATAM, y eso le llegaría a un cliente de otro número con el mensaje equivocado).
+            linea = None
+            if numero and numero != PHONE_NUMBER_ID:
+                if numero not in lineas:
+                    lineas[numero] = LineaWhatsApp.objects.filter(phone_number_id=numero).first()
+                linea = lineas[numero]
+            if cambio.get('field') in CAMPOS_DE_CHATS_EXISTENTES:
+                if linea:
+                    try:
+                        _registrar_chats_existentes(linea, cambio.get('field'), valor)
+                    except Exception:
+                        logger.exception('No se pudieron registrar los chats existentes de la línea %s', linea.nombre)
+                continue
             for mensaje in valor.get('messages') or []:   # los "statuses" (entregado, leído) no traen "messages"
                 nuevos += 1
                 try:
-                    _atender(request, mensaje)
+                    if numero and numero != PHONE_NUMBER_ID:
+                        if linea:
+                            _atender_linea(request, linea, mensaje)
+                        else:
+                            ignorados += 1
+                    else:
+                        _atender(request, mensaje)
                 except Exception:
                     fallos += 1
                     logger.exception('Falló la respuesta automática de WhatsApp')
@@ -197,7 +219,8 @@ def recibir(request):
     elif numeros and PHONE_NUMBER_ID not in numeros:
         resultado = 'recibido'
         detalle = (f'{nuevos} mensaje(s) llegaron al número {", ".join(sorted(numeros))}, que NO es el configurado '
-                   f'({PHONE_NUMBER_ID}); se respondió igual desde el configurado')
+                   f'({PHONE_NUMBER_ID}) ni tiene una línea cargada en WhatsApp > Líneas; no se respondió'
+                   if ignorados else f'{nuevos} mensaje(s) nuevo(s) en una línea adicional')
     else:
         resultado, detalle = 'recibido', f'{nuevos} mensaje(s) nuevo(s)'
     _anotar(request, resultado, detalle, mensajes=nuevos, numero_id=', '.join(sorted(numeros)))
@@ -218,3 +241,104 @@ def _atender(request, mensaje):
     contacto.ultimo_mensaje = ahora   # queda anotado aunque las respuestas estén apagadas: sirve para ver que llegan
     contacto.save(update_fields=['ultimo_mensaje'])
     _responder(request, contacto, ahora)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Líneas adicionales (hoy: Argentina): bienvenida + archivo, solo a chats nuevos.
+# ---------------------------------------------------------------------------------------------------------------
+CAMPOS_DE_CHATS_EXISTENTES = ('smb_message_echoes', 'history', 'smb_app_state_sync')
+
+
+def _solo_digitos(valor):
+    return ''.join(c for c in str(valor or '') if c.isdigit())
+
+
+def _marcar_existente(linea, telefono):
+    telefono = _solo_digitos(telefono)
+    if 8 <= len(telefono) <= 15:
+        ContactoLinea.objects.update_or_create(linea=linea, telefono=telefono, defaults={'existente': True})
+
+
+def _registrar_chats_existentes(linea, campo, valor):
+    """Anota como "chat que ya existía" a quien ya tenía conversación con el negocio, para no saludarlo como nuevo:
+    - smb_message_echoes: mensajes que mandaste VOS desde la app del celular (el destinatario ya tiene chat).
+    - history / smb_app_state_sync: historial y agenda de contactos que Meta pasa al conectar el número (una sola
+      vez, en las primeras horas). Los formatos se leen con cuidado: si Meta cambia algo, simplemente no se anota."""
+    if campo == 'smb_message_echoes':
+        for eco in valor.get('message_echoes') or []:
+            if isinstance(eco, dict):
+                _marcar_existente(linea, eco.get('to'))
+    elif campo == 'history':
+        for bloque in valor.get('history') or []:
+            for hilo in (bloque.get('threads') or []) if isinstance(bloque, dict) else []:
+                if isinstance(hilo, dict):
+                    _marcar_existente(linea, hilo.get('id'))
+    elif campo == 'smb_app_state_sync':
+        for item in valor.get('state_sync') or []:
+            if isinstance(item, dict) and item.get('type') == 'contact' and item.get('action') != 'remove':
+                _marcar_existente(linea, (item.get('contact') or {}).get('phone_number'))
+
+
+def _mensajes_de_la_linea(request, linea):
+    mensajes = [{'type': 'text', 'text': {'body': linea.texto_bienvenida.strip()}}]
+    if linea.archivo:
+        url = linea.archivo.url
+        if not url.startswith('http'):
+            url = request.build_absolute_uri(url)
+        nombre = os.path.basename(linea.archivo.name)
+        es_imagen = nombre.lower().endswith(EXTENSIONES_IMAGEN)
+        clave = 'image' if es_imagen else 'document'
+        archivo = {'link': url}
+        if not es_imagen:
+            archivo['filename'] = nombre
+        texto = linea.texto_archivo.strip()
+        if texto and len(texto) <= LIMITE_PIE:
+            archivo['caption'] = texto
+            mensajes.append({'type': clave, clave: archivo})
+        else:
+            mensajes.append({'type': clave, clave: archivo})
+            if texto:
+                mensajes.append({'type': 'text', 'text': {'body': texto}})
+    return mensajes
+
+
+def _responder_linea(request, linea, contacto, ahora):
+    if not linea.activa or contacto.existente:
+        return
+    if linea.solo_chats_nuevos:
+        if contacto.ultima_respuesta:
+            return   # ya se le dio la bienvenida: a un chat nuevo se le responde una sola vez
+    elif contacto.ultima_respuesta and ahora - contacto.ultima_respuesta < datetime.timedelta(hours=linea.horas_entre_respuestas):
+        return
+    token = os.environ.get('WHATSAPP_TOKEN')
+    if not token:
+        logger.error('No se puede responder por WhatsApp (%s): falta WHATSAPP_TOKEN', linea.nombre)
+        contacto.ultimo_error = 'Falta configurar WHATSAPP_TOKEN en el servidor'
+        contacto.save(update_fields=['ultimo_error'])
+        return
+    contacto.ultimo_error = ''
+    for i, contenido in enumerate(_mensajes_de_la_linea(request, linea)):
+        ok, motivo = _enviar(token, contacto.telefono, contenido, numero_id=linea.phone_number_id)
+        if not ok:
+            contacto.ultimo_error = motivo
+            break
+        if i == 0:
+            contacto.ultima_respuesta = ahora   # apenas sale la bienvenida: si falla el archivo, no se repite todo
+            contacto.save(update_fields=['ultima_respuesta'])
+    contacto.save(update_fields=['ultima_respuesta', 'ultimo_error'])
+
+
+def _atender_linea(request, linea, mensaje):
+    telefono = str(mensaje.get('from') or '')
+    wa_id = str(mensaje.get('id') or '')
+    if not telefono.isdigit() or not wa_id or mensaje.get('type') in TIPOS_QUE_NO_ACTIVAN:
+        return
+    _, nuevo = MensajeRecibido.objects.get_or_create(wa_id=wa_id)
+    if not nuevo:
+        return   # reintento de Meta: ya se atendió
+    ahora = timezone.now()
+    contacto, _ = ContactoLinea.objects.get_or_create(linea=linea, telefono=telefono)
+    contacto.primer_mensaje = contacto.primer_mensaje or ahora
+    contacto.ultimo_mensaje = ahora
+    contacto.save(update_fields=['primer_mensaje', 'ultimo_mensaje'])
+    _responder_linea(request, linea, contacto, ahora)
