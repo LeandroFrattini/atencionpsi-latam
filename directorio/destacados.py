@@ -18,8 +18,8 @@ from .models import Pais, Psicologo
 
 logger = logging.getLogger(__name__)
 
-# Cuántos profesionales se muestran en el inicio: 2 filas de 5 tarjetas (ver .mix-grid en base.css).
-CANTIDAD_DESTACADOS_INICIO = 10
+# Cuántos profesionales se muestran en el inicio: 3 filas de 5 tarjetas (ver .mix-grid en base.css).
+CANTIDAD_DESTACADOS_INICIO = 15
 
 CACHE_KEY = 'destacados_feed_argentina'
 CACHE_SEGUNDOS = 600
