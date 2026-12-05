@@ -1,4 +1,15 @@
+import os
+
 from django.db import models
+from django.utils.text import slugify
+
+
+def ruta_archivo(instancia, nombre):
+    """Dónde se guarda un archivo adjunto. El nombre se limpia (sin acentos, espacios ni paréntesis): el
+    almacenamiento (Supabase) rechaza con "400 Bad Request" los nombres con esos caracteres, que son los típicos
+    de un PDF ("Guía Atención (1).pdf")."""
+    base, extension = os.path.splitext(os.path.basename(nombre))
+    return f'whatsapp/{slugify(base)[:60] or "archivo"}{extension.lower()[:8]}'
 
 
 class ConfiguracionWhatsApp(models.Model):
@@ -43,7 +54,7 @@ class RespuestaPais(models.Model):
     pais = models.ForeignKey('directorio.Pais', on_delete=models.CASCADE, related_name='+')
     texto = models.TextField('Mensaje', max_length=1000, help_text='Hasta 1000 caracteres.')
     archivo = models.FileField(
-        'Archivo adjunto (opcional)', upload_to='whatsapp/', blank=True, null=True,
+        'Archivo adjunto (opcional)', upload_to=ruta_archivo, blank=True, null=True,
         help_text='PDF o imagen. Se manda junto con el mensaje.',
     )
 
@@ -134,7 +145,7 @@ class LineaWhatsApp(models.Model):
         help_text='Solo vale si "Responder solo a chats nuevos" está apagado: no se le repite a la misma persona antes de este tiempo.',
     )
     texto_bienvenida = models.TextField('Mensaje de bienvenida', max_length=1000, default='¡Hola! Gracias por escribir a Atención Psi.')
-    archivo = models.FileField('Archivo adjunto (opcional)', upload_to='whatsapp/', blank=True, null=True, help_text='PDF o imagen. Se manda después de la bienvenida.')
+    archivo = models.FileField('Archivo adjunto (opcional)', upload_to=ruta_archivo, blank=True, null=True, help_text='PDF o imagen. Se manda después de la bienvenida.')
     texto_archivo = models.TextField('Texto que acompaña al archivo (opcional)', max_length=1000, blank=True)
 
     class Meta:

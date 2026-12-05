@@ -229,3 +229,30 @@ class AdminLineasTests(_BaseLineas):
         c.refresh_from_db()
         self.assertFalse(c.existente)
         self.assertIsNone(c.ultima_respuesta)
+
+
+class NombreDeArchivoTests(_Base):
+    """Supabase rechaza con 400 los nombres con acentos, espacios o paréntesis: el nombre se limpia al guardar."""
+
+    def test_el_nombre_se_limpia(self):
+        from .models import ruta_archivo
+        casos = {
+            'Guía Atención (1).pdf': 'whatsapp/guia-atencion-1.pdf',
+            'MI GUÍA   FINAL.PDF': 'whatsapp/mi-guia-final.pdf',
+            'a/b/../c ñandú.jpg': 'whatsapp/c-nandu.jpg',
+            '---.pdf': 'whatsapp/archivo.pdf',
+            'sin_extension': 'whatsapp/sin_extension',
+        }
+        for original, esperado in casos.items():
+            self.assertEqual(ruta_archivo(None, original), esperado, original)
+
+    def test_un_nombre_largo_se_acorta(self):
+        from .models import ruta_archivo
+        self.assertLessEqual(len(ruta_archivo(None, 'x' * 300 + '.pdf')), len('whatsapp/') + 60 + 4)
+
+    def test_al_guardar_la_linea_el_archivo_queda_con_el_nombre_limpio(self):
+        linea = LineaWhatsApp.objects.create(nombre='Prueba', phone_number_id='777000999')
+        with override_settings(MEDIA_ROOT=MEDIA):
+            linea.archivo.save('Guía Atención (1).pdf', SimpleUploadedFile('x.pdf', b'%PDF-1.4'))
+        self.assertEqual(linea.archivo.name, 'whatsapp/guia-atencion-1.pdf')
+        self.addCleanup(shutil.rmtree, MEDIA, ignore_errors=True)
