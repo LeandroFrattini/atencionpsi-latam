@@ -528,3 +528,26 @@ class GeneradorImagenesAdminActionTests(TestCase):
         })
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp['Content-Type'], 'application/zip')
+
+    def test_historia_y_feed_muestra_pantalla_intermedia(self):
+        resp = self.client.post(self.changelist_url, {
+            'action': 'generar_historia_y_feed_action',
+            '_selected_action': [self.psicologo.pk],
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Generar historia y feed de Instagram')
+        self.assertContains(resp, 'Ana Test')
+
+    def test_historia_y_feed_descarga_un_zip_con_las_dos_imagenes(self):
+        import zipfile
+        from io import BytesIO
+        resp = self.client.post(self.changelist_url, {
+            'action': 'generar_historia_y_feed_action',
+            '_selected_action': [self.psicologo.pk],
+            'apply': '1',
+            'telefono_manual': '51912345678',
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp['Content-Type'], 'application/zip')
+        nombres = sorted(zipfile.ZipFile(BytesIO(resp.content)).namelist())
+        self.assertEqual(nombres, ['ana-test_feed.jpg', 'ana-test_historia.jpg'])
