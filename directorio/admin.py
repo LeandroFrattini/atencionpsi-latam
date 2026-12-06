@@ -251,10 +251,10 @@ class PsicologoAdmin(admin.ModelAdmin):
         }),
         ('Perfil público', {'fields': ('foto', 'bio', 'docencia', 'hace_factura', 'precio_sesion', 'sesiones_atendidas', 'orientaciones', 'especialidades', 'publicos')}),
         ('Seguimiento por mail', {'fields': ('no_enviar_seguimiento', 'seguimientos_enviados', 'ultimo_seguimiento')}),
-        ('Pago y publicación', {'fields': ('plan', 'plan_primero', 'suscripcion_activa', 'dlocal_subscription_id', 'pago_declinado_desde', 'exento_de_pago', 'codigo_fundador', 'gratis_hasta', 'quiere_colaborar', 'destacado', 'terminos_aceptados_en')}),
+        ('Pago y publicación', {'fields': ('publicado_por_usuario', 'plan', 'plan_primero', 'suscripcion_activa', 'dlocal_subscription_id', 'pago_declinado_desde', 'exento_de_pago', 'codigo_fundador', 'gratis_hasta', 'quiere_colaborar', 'destacado', 'terminos_aceptados_en')}),
     )
     readonly_fields = ('terminos_aceptados_en', 'pago_declinado_desde', 'seguimientos_enviados', 'ultimo_seguimiento')
-    actions = ['generar_historia_y_feed_action', 'generar_imagenes_action', 'generar_imagen_feed_action', 'dar_de_baja_dlocal_action',
+    actions = ['publicar_perfil_action', 'despublicar_perfil_action', 'generar_historia_y_feed_action', 'generar_imagenes_action', 'generar_imagen_feed_action', 'dar_de_baja_dlocal_action',
                'dar_gratis_hasta_action', 'quitar_gratis_action', 'pausar_seguimiento_action', 'reanudar_seguimiento_action']
 
     def get_queryset(self, request):
@@ -340,6 +340,39 @@ class PsicologoAdmin(admin.ModelAdmin):
     def reanudar_seguimiento_action(self, request, queryset):
         hechos = queryset.update(no_enviar_seguimiento=False, seguimientos_enviados=0, ultimo_seguimiento=None)
         self.message_user(request, f'Seguimiento reanudado para {hechos} profesional(es).', level=messages.SUCCESS)
+
+    # ---- Publicar desde el admin (para los perfiles que armás vos y el profesional no publica) ----
+    @admin.action(description='Publicar el perfil (dejarlo visible en el buscador)')
+    def publicar_perfil_action(self, request, queryset):
+        """Marca "quiere publicar" por el profesional. Para que se vea además tiene que estar completo y
+        con acceso (pago, exento o período gratis): a los que no, se les avisa qué falta, en vez de
+        dejar creer que quedaron visibles."""
+        visibles, pendientes = 0, []
+        for p in queryset.select_related('pais'):
+            if not p.publicado_por_usuario:
+                p.publicado_por_usuario = True
+                p.save(update_fields=['publicado_por_usuario'])
+            if p.publicado:
+                visibles += 1
+                continue
+            motivos = list(p.faltantes_perfil)
+            if not p.tiene_acceso:
+                motivos.append('darle acceso (pago, exento de pago o período gratis)')
+            pendientes.append(f'{p.nombre}: falta {", ".join(motivos)}')
+        if visibles:
+            self.message_user(request, f'Quedaron visibles en el buscador: {visibles}.', level=messages.SUCCESS)
+        if pendientes:
+            self.message_user(
+                request,
+                'Quedaron marcados para publicar pero todavía NO se ven (se publican solos cuando se resuelva): '
+                + ' · '.join(pendientes),
+                level=messages.WARNING,
+            )
+
+    @admin.action(description='Dejar de mostrar el perfil (despublicar)')
+    def despublicar_perfil_action(self, request, queryset):
+        hechos = queryset.update(publicado_por_usuario=False)
+        self.message_user(request, f'Dejaron de mostrarse {hechos} perfil(es).', level=messages.SUCCESS)
 
     # ---- Período gratis (sin código): se le da a quien elijas, hasta la fecha que elijas ----
     @admin.action(description='Dar acceso gratis hasta una fecha…')
