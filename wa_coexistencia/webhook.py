@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 EXTENSIONES_IMAGEN = ('.jpg', '.jpeg', '.png')
 LIMITE_PIE = 1000   # WhatsApp admite hasta 1024 caracteres en el pie de un archivo
 TIPOS_QUE_NO_ACTIVAN = {'reaction'}   # una reacción a un mensaje no es alguien que escribe
+# Las líneas adicionales (hoy, la de Argentina) solo le responden a quien escribe con un número de ese país: la información
+# (precios en pesos, plataforma .com.ar) no le sirve a alguien de otro país. WhatsApp manda el teléfono sin el "+": un celular
+# argentino llega como 549..., así que alcanza con el prefijo 54.
+PREFIJO_PAIS_DE_LAS_LINEAS = '54'
 
 
 def _motivo_firma_invalida(cuerpo, cabecera):
@@ -305,6 +309,8 @@ def _mensajes_de_la_linea(request, linea):
 def _responder_linea(request, linea, contacto, ahora):
     if not linea.activa or contacto.existente:
         return
+    if not contacto.telefono.startswith(PREFIJO_PAIS_DE_LAS_LINEAS):
+        return   # escribe desde otro país (ej. +51, +52, +56, +598): no es para esta línea, no se le manda nada
     if linea.solo_chats_nuevos:
         if contacto.ultima_respuesta:
             return   # ya se le dio la bienvenida: a un chat nuevo se le responde una sola vez

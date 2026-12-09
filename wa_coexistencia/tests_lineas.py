@@ -62,15 +62,27 @@ class EnrutadoPorNumeroTests(_BaseLineas):
     @mock.patch('wa_coexistencia.webhook.requests')
     def test_lo_que_llega_a_un_numero_no_dispara_la_respuesta_del_otro(self, pedidos):
         pedidos.post.return_value = _ok()
-        self.enviar_aviso(_mensaje(ARG, telefono='51999111222'))   # una peruana le escribe al de Argentina
+        self.enviar_aviso(_mensaje(ARG, telefono='5491155550001'))   # una argentina le escribe al de Argentina
         self.assertFalse(ContactoWhatsApp.objects.exists())          # no pasó por la automatización de LATAM
         self.assertTrue(all(f'/{ARG}/' in url for url, _ in self.enviados(pedidos)))
         pedidos.post.reset_mock()
-        self.enviar_aviso(_mensaje(PHONE_NUMBER_ID, telefono='51999111222', wa_id='wamid.2'))   # y ahora al de LATAM
+        self.enviar_aviso(_mensaje(PHONE_NUMBER_ID, telefono='5491155550001', wa_id='wamid.2'))   # y ahora al de LATAM
         envios = self.enviados(pedidos)
         self.assertEqual(envios[0][1]['text']['body'], 'Hola, gracias por escribir.')   # la bienvenida de LATAM
         self.assertTrue(all(f'/{PHONE_NUMBER_ID}/' in url for url, _ in envios))
         self.assertEqual(ContactoLinea.objects.count(), 1)
+
+    @mock.patch('wa_coexistencia.webhook.requests')
+    def test_la_linea_de_argentina_solo_responde_a_numeros_de_argentina(self, pedidos):
+        pedidos.post.return_value = _ok()
+        for i, telefono in enumerate(['51999111222', '5215512345678', '56912345678', '59899123456', '34600111222']):
+            self.enviar_aviso(_mensaje(ARG, telefono=telefono, wa_id=f'x{i}'))
+        pedidos.post.assert_not_called()   # peruana, mexicana, chilena, uruguaya y española: ninguna recibe nada
+        self.assertEqual(ContactoLinea.objects.count(), 5)   # igual queda registrado quién escribió
+        self.assertFalse(ContactoLinea.objects.filter(ultima_respuesta__isnull=False).exists())
+        self.enviar_aviso(_mensaje(ARG, telefono='5491155550001', wa_id='ok1'))   # una argentina (+54 9 ...)
+        self.enviar_aviso(_mensaje(ARG, telefono='541155550002', wa_id='ok2'))    # y un fijo (+54 11 ...)
+        self.assertEqual(len(self.enviados(pedidos)), 4)   # bienvenida + PDF a cada una
 
     @mock.patch('wa_coexistencia.webhook.requests')
     def test_un_numero_sin_linea_no_recibe_respuesta_ni_desde_el_de_latam(self, pedidos):
