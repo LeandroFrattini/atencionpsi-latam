@@ -118,20 +118,22 @@ class ListaDelAdminTests(_Base):
         self.assertEqual(resp.status_code, 200)
         return resp, [p.nombre for p in resp.context['cl'].result_list]
 
-    def test_ordena_por_pais_y_dentro_de_cada_pais_por_estado(self):
+    def test_ordena_por_fecha_de_publicacion_y_despues_por_estado(self):
+        # Primero los publicados, el que se publicó último arriba (acá: Peru Publicado, creado después que Chile).
+        # Los que nunca se publicaron van al final, agrupados por estado.
         self.psi('Chile Publicado', pais=self.chile, suscripcion_activa=True, publicado_por_usuario=True)
         self.psi('Peru Solo Cuenta', completo=False)
         self.psi('Peru Publicado', suscripcion_activa=True, publicado_por_usuario=True)
         self.psi('Peru Sin Confirmar', completo=False, activo=False)
         self.psi('Peru Por Pagar')
         _, nombres = self.filas()
-        self.assertEqual(nombres, ['Peru Publicado', 'Peru Por Pagar', 'Peru Solo Cuenta', 'Peru Sin Confirmar', 'Chile Publicado'])
+        self.assertEqual(nombres, ['Peru Publicado', 'Chile Publicado', 'Peru Por Pagar', 'Peru Solo Cuenta', 'Peru Sin Confirmar'])
 
     def test_filtra_por_pais_y_por_estado(self):
         self.psi('A Peru Publicado', suscripcion_activa=True, publicado_por_usuario=True)
         self.psi('B Chile Publicado', pais=self.chile, suscripcion_activa=True, publicado_por_usuario=True)
         self.psi('C Peru Solo Cuenta', completo=False)
-        self.assertEqual(self.filas({'estado': 'publicado'})[1], ['A Peru Publicado', 'B Chile Publicado'])
+        self.assertEqual(self.filas({'estado': 'publicado'})[1], ['B Chile Publicado', 'A Peru Publicado'])   # el publicado último, arriba
         self.assertEqual(self.filas({'pais__id__exact': self.peru.pk})[1], ['A Peru Publicado', 'C Peru Solo Cuenta'])
         self.assertEqual(self.filas({'pais__id__exact': self.peru.pk, 'estado': 'sin_pago'})[1], ['C Peru Solo Cuenta'])
 

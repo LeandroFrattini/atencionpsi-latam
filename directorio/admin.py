@@ -5,6 +5,8 @@ from io import BytesIO, StringIO
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
+from django.db.models import DateTimeField, Value
+from django.db.models.functions import Coalesce
 from django.shortcuts import redirect
 from django import forms
 from django.urls import path, reverse
@@ -257,7 +259,7 @@ class ResenaAdmin(admin.ModelAdmin):
 class PsicologoAdmin(admin.ModelAdmin):
     # Primero los países, y dentro de cada uno, los publicados arriba y los que solo hicieron la
     # cuenta al final. El estado se calcula con las mismas reglas que usa el sitio (ver estados.py).
-    list_display = ('nombre', 'pais', 'estado_visible', 'acceso_visible', 'ciudad', 'email_visible', 'whatsapp_visible',
+    list_display = ('nombre', 'pais', 'estado_visible', 'publicado_el_visible', 'acceso_visible', 'ciudad', 'email_visible', 'whatsapp_visible',
                     'fecha_alta_visible', 'seguimiento_visible', 'visitas_30_visible', 'clicks_wa_30_visible')
     list_filter = ('pais', 'tipo', EstadoFilter, 'plan', 'modalidad', 'quiere_colaborar', 'suscripcion_activa', 'exento_de_pago', 'plan_primero',
                    'destacado', 'hace_factura', 'orientaciones', 'especialidades', 'publicos')
@@ -284,13 +286,16 @@ class PsicologoAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         # Primero se calcula el estado y recién después se ordena (el orden usa ese estado).
         queryset = estados.con_estado(self.model._default_manager.get_queryset())
+        # Para ordenar por fecha de publicación: los que nunca se publicaron cuentan como muy antiguos (quedan al final).
+        queryset = queryset.annotate(
+            publicacion_orden=Coalesce('fecha_publicado', Value(datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc), output_field=DateTimeField())))
         return queryset.order_by(*self.get_ordering(request))
 
     def get_ordering(self, request):
         # El orden por estado solo vale en la lista de profesionales. En los desplegables de otras
         # pantallas del admin (que eligen un profesional) ese estado no existe: ahí, por nombre.
         if request.path == reverse('admin:directorio_psicologo_changelist'):
-            return ('pais__orden', 'pais__nombre', 'estado_orden', 'nombre')
+            return ('-publicacion_orden', 'estado_orden', 'pais__orden', 'nombre')
         return ('nombre',)
 
     @admin.display(description='Estado', ordering='estado_orden')
@@ -301,6 +306,12 @@ class PsicologoAdmin(admin.ModelAdmin):
             'font-size:11px;font-weight:600;white-space:nowrap;background:{}">{}</span>',
             estados.EXPLICACIONES[codigo], estados.COLORES[codigo], estados.ETIQUETAS[codigo],
         )
+
+    @admin.display(description='Publicado el', ordering='publicacion_orden')
+    def publicado_el_visible(self, obj):
+        if not obj.fecha_publicado:
+            return '—'
+        return timezone.localtime(obj.fecha_publicado).strftime('%d/%m/%y')
 
     @admin.display(description='Acceso')
     def acceso_visible(self, obj):
@@ -395,7 +406,7 @@ class PsicologoAdmin(admin.ModelAdmin):
 
     @admin.action(description='Dejar de mostrar el perfil (despublicar)')
     def despublicar_perfil_action(self, request, queryset):
-        hechos = queryset.update(publicado_por_usuario=False)
+        hechos = queryset.update(publicado_por_usuario=False, fecha_publicado=None)
         self.message_user(request, f'Dejaron de mostrarse {hechos} perfil(es).', level=messages.SUCCESS)
 
     # ---- Período gratis (sin código): se le da a quien elijas, hasta la fecha que elijas ----

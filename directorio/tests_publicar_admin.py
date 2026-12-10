@@ -70,3 +70,50 @@ class PublicarDesdeElAdminTests(TestCase):
         psi = self._psi('ficha@example.com')
         resp = self.client.get(reverse('admin:directorio_psicologo_change', args=[psi.pk]))
         self.assertContains(resp, 'name="publicado_por_usuario"')
+
+
+class FechaDePublicacionTests(PublicarDesdeElAdminTests):  # noqa
+    """La lista del admin se ordena por cuándo se publicó cada perfil (los más nuevos arriba, los no publicados al final)."""
+
+    def test_publicar_anota_la_fecha_y_despublicar_la_borra(self):
+        psi = self._psi('fecha@example.com')
+        self.assertIsNone(psi.fecha_publicado)
+        self._accion('publicar_perfil_action', psi)
+        psi.refresh_from_db()
+        self.assertIsNotNone(psi.fecha_publicado)
+        self._accion('despublicar_perfil_action', psi)
+        psi.refresh_from_db()
+        self.assertIsNone(psi.fecha_publicado)
+
+    def test_la_fecha_no_se_pisa_al_guardar_de_nuevo(self):
+        psi = self._psi('fija@example.com')
+        antes = timezone.now() - timezone.timedelta(days=5)
+        Psicologo.objects.filter(pk=psi.pk).update(publicado_por_usuario=True, fecha_publicado=antes)
+        psi.refresh_from_db()
+        psi.ciudad = 'Lima'
+        psi.save()
+        psi.refresh_from_db()
+        self.assertEqual(psi.fecha_publicado, antes)
+
+    def test_desde_el_portal_tambien_se_anota(self):
+        psi = self._psi('portal@example.com')
+        psi.publicado_por_usuario = True
+        psi.save(update_fields=['publicado_por_usuario'])   # así lo guarda la acción del admin
+        psi.refresh_from_db()
+        self.assertIsNotNone(psi.fecha_publicado)
+
+    def test_la_lista_va_de_la_publicacion_mas_reciente_a_la_mas_vieja_y_los_no_publicados_al_final(self):
+        vieja, nueva, nunca = self._psi('vieja@example.com'), self._psi('nueva@example.com'), self._psi('nunca@example.com')
+        ahora = timezone.now()
+        Psicologo.objects.filter(pk=vieja.pk).update(publicado_por_usuario=True, fecha_publicado=ahora - timezone.timedelta(days=20))
+        Psicologo.objects.filter(pk=nueva.pk).update(publicado_por_usuario=True, fecha_publicado=ahora - timezone.timedelta(days=2))
+        resp = self.client.get(self.lista)
+        nombres = [p.nombre for p in resp.context['cl'].result_list]
+        self.assertEqual(nombres, [nueva.nombre, vieja.nombre, nunca.nombre])
+
+    def test_la_lista_muestra_la_columna_con_la_fecha(self):
+        psi = self._psi('col@example.com')
+        Psicologo.objects.filter(pk=psi.pk).update(publicado_por_usuario=True, fecha_publicado=timezone.now())
+        resp = self.client.get(self.lista)
+        self.assertContains(resp, 'Publicado el')
+        self.assertContains(resp, timezone.localtime(timezone.now()).strftime('%d/%m/%y'))

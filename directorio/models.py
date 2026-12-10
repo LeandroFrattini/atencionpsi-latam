@@ -352,6 +352,10 @@ class Psicologo(models.Model):
     # de gracia (settings.DLOCAL_GO_DIAS_DE_GRACIA).
     pago_declinado_desde = models.DateTimeField(null=True, blank=True)
     publicado_por_usuario = models.BooleanField('Publicado por el profesional', default=False)
+    # Cuándo se marcó "publicado" (por el profesional o desde el admin). Se completa y se borra solo en save(); el admin
+    # lo usa para ordenar la lista. Ojo: es el momento de "quiero publicar", no el de la primera vez que se vio en el buscador
+    # (eso además exige perfil completo y acceso).
+    fecha_publicado = models.DateTimeField('Fecha en que se publicó', null=True, blank=True, editable=False)
     # Usuario de Instagram (sin arroba) y, solo en el Plan Premium, si quiere
     # que lo sumemos como colaborador/a (Collab) en las publicaciones.
     instagram = models.CharField('Usuario de Instagram', max_length=30, blank=True)
@@ -453,6 +457,16 @@ class Psicologo(models.Model):
         if self.exento_de_pago and not self.fecha_pago_confirmado:
             from django.utils import timezone
             self.fecha_pago_confirmado = timezone.now()
+        # La fecha de publicación acompaña al casillero: se anota al marcarlo y se borra al desmarcarlo.
+        cambio_fecha = False
+        if self.publicado_por_usuario and not self.fecha_publicado:
+            from django.utils import timezone
+            self.fecha_publicado, cambio_fecha = timezone.now(), True
+        elif not self.publicado_por_usuario and self.fecha_publicado:
+            self.fecha_publicado, cambio_fecha = None, True
+        campos = kwargs.get('update_fields')
+        if cambio_fecha and campos is not None:
+            kwargs['update_fields'] = list(campos) + ['fecha_publicado']
         super().save(*args, **kwargs)
 
     def activar_suscripcion(self, dlocal_subscription_id='', plan=''):
