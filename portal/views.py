@@ -26,7 +26,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from directorio import dlocal_go, suscripciones, visitas
 from directorio.views import contexto_perfil
-from directorio.models import Ciudad, CodigoFundador, Especialidad, Orientacion, Pais, PlanDLocal, Psicologo, Publico
+from directorio.models import Ciudad, CodigoFundador, Especialidad, Orientacion, Pais, PlanDLocal, Psicologo, Publico, Resena
 from directorio.taxonomia import buscar_o_proponer
 from turnos.models import Paciente, Turno
 
@@ -730,6 +730,36 @@ def turno_accion(request, pk):
         messages.success(request, msg)
 
     return redirect(request.POST.get('next') or 'portal_turnos')
+
+
+# =========================================================================
+# OPINIONES -- el profesional aprueba, rechaza u oculta lo que dicen de él
+# =========================================================================
+@acceso_required
+def resenas(request):
+    psicologo = request.user.psicologo
+    todas = list(psicologo.resenas.all())
+    return render(request, 'portal/resenas.html', {
+        'p': psicologo,
+        'pendientes': [r for r in todas if r.estado == Resena.PENDIENTE],
+        'aprobadas': [r for r in todas if r.estado == Resena.APROBADA],
+        'rechazadas': [r for r in todas if r.estado == Resena.RECHAZADA],
+    })
+
+
+@acceso_required
+def resena_accion(request, pk):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    resena = get_object_or_404(Resena, pk=pk, psicologo=request.user.psicologo)   # solo las propias
+    accion = request.POST.get('accion')
+    if accion == 'aprobar':
+        resena.decidir(Resena.APROBADA)
+        messages.success(request, 'Aprobada: ya se muestra en tu perfil.')
+    elif accion in ('rechazar', 'ocultar'):
+        resena.decidir(Resena.RECHAZADA)
+        messages.success(request, 'Listo: no se muestra en tu perfil.')
+    return redirect('portal_resenas')
 
 
 # =========================================================================

@@ -1246,3 +1246,26 @@ footer.site-footer { flex-shrink: 0; background: #1f2e26; color: #cddcd2; paddin
 .centros-cta { margin: 10px 0 16px; font-size: 14px; }
 .centros-cta a { color: var(--verde-oscuro, #3f6b4d); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .centros-cta-caja { padding: 10px 14px; background: #eef4ef; border: 1px solid #cfe0d3; border-radius: 10px; }
+
+/* Opiniones de pacientes */
+.resena { padding: 12px 0; border-bottom: 1px solid var(--borde); }
+.resena:last-of-type { border-bottom: 0; }
+.resena p, .resena-fila p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.resena-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.resena-estrellas { color: #e0a100; letter-spacing: 1px; }
+.resena-fecha { color: #6b7280; font-size: 0.82rem; }
+.resena-promedio { font-size: 0.95rem; font-weight: 600; margin-left: 6px; }
+.resena-vacio { color: #6b7280; font-size: 0.92rem; }
+.resena-form-caja { margin-top: 12px; }
+.resena-form-caja summary { cursor: pointer; font-weight: 600; color: var(--verde-oscuro); padding: 8px 0; min-height: 44px; display: flex; align-items: center; }
+.resena-form { display: grid; gap: 12px; max-width: 520px; }
+.resena-campo { display: grid; gap: 4px; }
+.resena-campo label { font-weight: 600; font-size: 0.9rem; }
+.resena-campo input[type="text"], .resena-campo select, .resena-campo textarea {
+    width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--borde); font: inherit;
+}
+.resena-campo small, .resena-form > small { color: #6b7280; font-size: 0.8rem; }
+.resena-campo .resena-error { color: #c1467a; }
+.resena-fila { padding: 12px 0; border-bottom: 1px solid var(--borde); }
+.resena-fila .portal-inline-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.portal-nav-contador { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 999px; background: #c1467a; color: #fff; font-size: 0.72rem; font-weight: 700; text-align: center; }

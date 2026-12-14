@@ -2,6 +2,7 @@ import re
 import secrets
 
 from django.contrib.auth.models import User
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
@@ -506,6 +507,15 @@ class Psicologo(models.Model):
         su momento haya tocado "Publicar"."""
         return self.publicado_por_usuario and self.puede_publicar
 
+    def resenas_publicas(self):
+        """Las opiniones que el profesional aprobó (lo único que ve el público), de la más nueva a la más vieja."""
+        return list(self.resenas.filter(estado='aprobada'))
+
+    @property
+    def resenas_pendientes(self):
+        """Cuántas opiniones esperan que el profesional las apruebe o rechace (el aviso del portal)."""
+        return self.resenas.filter(estado='pendiente').count()
+
     @property
     def es_centro(self):
         return self.tipo == 'centro'
@@ -716,3 +726,50 @@ class ClickWhatsApp(models.Model):
 
     def __str__(self):
         return f'{self.fecha} | {self.psicologo.nombre} · {self.get_origen_display()} ({self.cantidad})'
+
+
+class Resena(models.Model):
+    """Opinión de un paciente sobre un profesional. Nace PENDIENTE y solo se ve en el perfil público cuando
+    el propio profesional la aprueba desde su portal (Opiniones): así nadie aparece con comentarios que no
+    quiso mostrar. Las puede dejar el paciente desde el perfil o cargarlas la dueña (por ejemplo las que ya
+    tenía el profesional en otra plataforma, con su permiso: ver el comando `importar_resenas`)."""
+    PENDIENTE, APROBADA, RECHAZADA = 'pendiente', 'aprobada', 'rechazada'
+    ESTADOS = [(PENDIENTE, 'Pendiente de aprobar'), (APROBADA, 'Aprobada (se ve)'), (RECHAZADA, 'Rechazada (no se ve)')]
+
+    psicologo = models.ForeignKey(Psicologo, on_delete=models.CASCADE, related_name='resenas')
+    autor = models.CharField(
+        'Nombre de quien opina', max_length=60,
+        help_text='Se muestra tal cual en el perfil. Conviene solo el nombre de pila o una inicial.',
+    )
+    puntaje = models.PositiveSmallIntegerField(
+        'Puntaje (1 a 5)', null=True, blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+        help_text='Opcional (las opiniones importadas a veces no lo traen). Solo cuentan para el promedio las que lo tienen.',
+    )
+    texto = models.TextField('Opinión', max_length=800)
+    fecha = models.DateField('Fecha de la opinión', default=timezone.localdate)
+    origen = models.CharField(
+        'Dónde se dejó', max_length=80, blank=True,
+        help_text='Vacío si la dejó el paciente en Atención Psi. Si se trajo de otro lado, ej: "Doctoralia, 2025": se muestra en el perfil.',
+    )
+    estado = models.CharField(max_length=10, choices=ESTADOS, default=PENDIENTE, db_index=True)
+    decidida_en = models.DateTimeField('Cuándo se aprobó o rechazó', null=True, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-fecha', '-id']
+        verbose_name = 'Opinión'
+        verbose_name_plural = 'Opiniones'
+
+    def __str__(self):
+        return f'{self.autor} sobre {self.psicologo.nombre} ({self.get_estado_display()})'
+
+    @property
+    def estrellas(self):
+        return '★' * (self.puntaje or 0) + '☆' * (5 - (self.puntaje or 0))
+
+    def decidir(self, estado):
+        self.estado = estado
+        self.decidida_en = timezone.now()
+        self.save(update_fields=['estado', 'decidida_en'])
+

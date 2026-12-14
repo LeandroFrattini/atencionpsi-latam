@@ -1,0 +1,19 @@
+<article class="resena-fila">
+    <div class="resena-cabecera">
+        <strong>{{ r.autor }}</strong>
+        {% if r.puntaje %}<span class="resena-estrellas" aria-label="Puntaje: {{ r.puntaje }} de 5">{{ r.estrellas }}</span>{% endif %}
+        <span class="portal-tenue">{{ r.fecha|date:"d/m/Y" }}{% if r.origen %} · {{ r.origen }}{% endif %}</span>
+    </div>
+    <p>{{ r.texto|linebreaksbr }}</p>
+    <form method="post" action="{% url 'portal_resena_accion' r.pk %}" class="portal-inline-form">
+        {% csrf_token %}
+        {% if acciones == 'pendiente' %}
+            <button type="submit" name="accion" value="aprobar" class="btn-primario">Aprobar y mostrar</button>
+            <button type="submit" name="accion" value="rechazar" class="btn-secundario">Rechazar</button>
+        {% elif acciones == 'aprobada' %}
+            <button type="submit" name="accion" value="ocultar" class="btn-secundario">Ocultar</button>
+        {% else %}
+            <button type="submit" name="accion" value="aprobar" class="btn-secundario">Volver a mostrar</button>
+        {% endif %}
+    </form>
+</article>

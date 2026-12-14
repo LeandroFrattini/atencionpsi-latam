@@ -13,13 +13,14 @@ from django.core.mail import EmailMessage
 from django.core.management import call_command
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from .forms import ContactoForm
+from .forms import ContactoForm, ResenaForm
 from .bot_detector import es_bot
 from .middleware import _sumar
-from .models import Ciudad, ClickWhatsApp, Especialidad, Orientacion, Pais, Psicologo, Publico
+from .models import Ciudad, ClickWhatsApp, Especialidad, Orientacion, Pais, Psicologo, Publico, Resena
 from . import buscador
 from .destacados import CANTIDAD_DESTACADOS_INICIO, mezcla_de_psicologos
 from .taxonomia import clave
@@ -302,6 +303,64 @@ def buscador_pais(request, pais_slug):
     return render(request, 'directorio/buscador.html', contexto)
 
 
+RESENAS_POR_HORA_Y_PERSONA = 1
+RESENAS_PENDIENTES_MAXIMAS = 25
+
+
+def _ip(request):
+    return (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
+            or request.META.get('REMOTE_ADDR', 'desconocida'))
+
+
+def dejar_resena(request, pais_slug, pk):
+    """Recibe la opinión de un paciente (formulario del perfil). No se publica: queda pendiente hasta que el
+    profesional la apruebe en su portal, y se le avisa por mail. Defensas: campo trampa, robots, tope de una por
+    persona y por hora, y tope de pendientes por profesional (para que nadie le llene la bandeja)."""
+    pais = _pais_o_404(pais_slug)
+    psicologo = pais.psicologos.select_related('pais', 'usuario').filter(pk=pk).first()
+    if not psicologo or not psicologo.publicado:
+        raise Http404('Perfil no encontrado')
+    destino = psicologo.url_publica + '#opiniones'
+    if request.method != 'POST':
+        return redirect(destino)
+    if es_bot(request):
+        return redirect(destino)
+    form = ResenaForm(request.POST)
+    if not form.is_valid():
+        if form.errors.get('sitio_web'):   # la trampa: se descarta sin avisar
+            return redirect(destino)
+        return render(request, 'directorio/detalle_psicologo.html', contexto_perfil(pais, psicologo, resena_form=form), status=400)
+
+    clave_ip = f'resena:{_ip(request)}'
+    cache.add(clave_ip, 0, 3600)
+    if cache.incr(clave_ip) > RESENAS_POR_HORA_Y_PERSONA:
+        messages.error(request, 'Ya dejaste una opinión hace poco. Podés dejar otra dentro de una hora.')
+        return redirect(destino)
+    if psicologo.resenas.filter(estado=Resena.PENDIENTE).count() >= RESENAS_PENDIENTES_MAXIMAS:
+        messages.error(request, 'Por ahora no podemos recibir más opiniones para este perfil. Probá más adelante.')
+        return redirect(destino)
+
+    Resena.objects.create(
+        psicologo=psicologo, autor=form.cleaned_data['autor'], puntaje=form.cleaned_data['puntaje'],
+        texto=form.cleaned_data['texto'],
+    )
+    try:
+        EmailMessage(
+            subject='Tenés una opinión nueva para aprobar en Atención Psi',
+            body=(
+                f'Hola {psicologo.nombre}:\n\nAlguien dejó una opinión en tu perfil. No se muestra hasta que la apruebes.\n'
+                f'Revisala y aprobala (o rechazala) acá: {request.build_absolute_uri(reverse("portal_resenas"))}\n\n'
+                'Atención Psi'
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[psicologo.usuario.email],
+        ).send()
+    except Exception:
+        logger.warning('No se pudo avisar de la opinión nueva al profesional %s', pk, exc_info=True)
+    messages.success(request, '¡Gracias por tu opinión! Se publica en cuanto el profesional la apruebe.')
+    return redirect(destino)
+
+
 def ir_a_whatsapp(request, pais_slug, pk):
     """Cuenta el click en el botón de WhatsApp de un profesional y manda a su chat (wa.me).
 
@@ -364,9 +423,15 @@ def contexto_perfil(pais, psicologo, **extra):
         ciudad_obj = next((c for c in Ciudad.objects.filter(pais=pais, aprobado=True) if clave(c.nombre) == k), None)
         otros = [p for p in _publicados(pais) if p.pk != psicologo.pk and clave(p.ciudad_publica) == k][:3]
 
+    resenas = psicologo.resenas_publicas()
+    puntajes = [r.puntaje for r in resenas if r.puntaje]
     return {
         'pais': pais,
         'p': psicologo,
+        'resenas': resenas,
+        'resenas_promedio': round(sum(puntajes) / len(puntajes), 1) if puntajes else None,
+        'resenas_con_puntaje': len(puntajes),
+        'resena_form': extra.pop('resena_form', None) or ResenaForm(),
         'formaciones': psicologo.formaciones.all(),
         'sesiones': list(psicologo.tipos_sesion.all()),
         'ciudad_obj': ciudad_obj,

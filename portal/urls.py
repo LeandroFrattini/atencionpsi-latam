@@ -33,6 +33,10 @@ urlpatterns = [
     path('publicar/', views.publicar, name='portal_publicar'),
     path('despublicar/', views.despublicar, name='portal_despublicar'),
 
+    # Opiniones de pacientes: el profesional aprueba o rechaza
+    path('opiniones/', views.resenas, name='portal_resenas'),
+    path('opiniones/<int:pk>/accion/', views.resena_accion, name='portal_resena_accion'),
+
     # Agenda (tipos de sesión + disponibilidad + días que no atiende)
     path('agenda/', views.agenda, name='portal_agenda'),
 

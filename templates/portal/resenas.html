@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Opiniones | Atención Psi{% endblock %}
+
+{% block content %}
+<div class="portal-card portal-card-ancho">
+    {% with seccion='resenas' %}{% include 'portal/_nav.html' %}{% endwith %}
+
+    <h1>Opiniones</h1>
+    <p class="portal-lead">
+        Lo que dicen tus pacientes sobre vos. <strong>Nada se muestra en tu perfil hasta que lo aprobás vos.</strong>
+        Podés ocultar una opinión aprobada cuando quieras.
+    </p>
+
+    <h2 class="portal-subtitulo">Esperan tu aprobación{% if pendientes %} ({{ pendientes|length }}){% endif %}</h2>
+    {% for r in pendientes %}
+        {% include 'portal/_resena_fila.html' with acciones='pendiente' %}
+    {% empty %}
+        <p class="portal-lead">No tenés opiniones pendientes.</p>
+    {% endfor %}
+
+    <h2 class="portal-subtitulo">Se muestran en tu perfil{% if aprobadas %} ({{ aprobadas|length }}){% endif %}</h2>
+    {% for r in aprobadas %}
+        {% include 'portal/_resena_fila.html' with acciones='aprobada' %}
+    {% empty %}
+        <p class="portal-lead">Todavía no mostrás ninguna opinión.</p>
+    {% endfor %}
+
+    {% if rechazadas %}
+        <h2 class="portal-subtitulo">Ocultas ({{ rechazadas|length }})</h2>
+        {% for r in rechazadas %}
+            {% include 'portal/_resena_fila.html' with acciones='rechazada' %}
+        {% endfor %}
+    {% endif %}
+</div>
+{% endblock %}

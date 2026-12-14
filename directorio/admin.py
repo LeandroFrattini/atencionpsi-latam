@@ -17,7 +17,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from . import dlocal_go, estados, planes_dlocal, suscripciones, visitas
-from .models import Visita, VisitaPerfil, ClickWhatsApp, Ciudad, CodigoFundador, Especialidad, Formacion, Orientacion, Pais, PlanDLocal, Psicologo, Publico
+from .models import Visita, VisitaPerfil, ClickWhatsApp, Ciudad, CodigoFundador, Especialidad, Formacion, Orientacion, Pais, PlanDLocal, Psicologo, Publico, Resena
 
 
 @admin.register(Pais)
@@ -227,6 +227,30 @@ class EstadoFilter(admin.SimpleListFilter):
         if self.value() in estados.CODIGOS:
             return queryset.filter(estado_codigo=self.value())
         return queryset
+
+
+@admin.register(Resena)
+class ResenaAdmin(admin.ModelAdmin):
+    """Opiniones de pacientes. Las aprueba el propio profesional desde su portal; acá se pueden cargar a mano
+    (por ejemplo las que ya tenía en otra plataforma) y, si tenés su permiso, aprobarlas directamente."""
+    list_display = ('psicologo', 'autor', 'puntaje', 'estado', 'origen', 'fecha')
+    list_filter = ('estado', 'puntaje', 'psicologo__pais')
+    search_fields = ('autor', 'texto', 'psicologo__nombre', 'psicologo__usuario__email')
+    autocomplete_fields = ('psicologo',)
+    list_select_related = ('psicologo',)
+    actions = ['aprobar_action', 'rechazar_action']
+
+    @admin.action(description='Aprobar (se muestran en el perfil)')
+    def aprobar_action(self, request, queryset):
+        for r in queryset:
+            r.decidir(Resena.APROBADA)
+        self.message_user(request, f'Aprobadas: {queryset.count()}. Hacelo solo si el profesional te autorizó.', level=messages.SUCCESS)
+
+    @admin.action(description='Rechazar (no se muestran)')
+    def rechazar_action(self, request, queryset):
+        for r in queryset:
+            r.decidir(Resena.RECHAZADA)
+        self.message_user(request, f'Rechazadas: {queryset.count()}.', level=messages.SUCCESS)
 
 
 @admin.register(Psicologo)

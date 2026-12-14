@@ -153,6 +153,43 @@
                     <p>{{ p.docencia|linebreaksbr }}</p>
                 </section>
             {% endif %}
+
+            {% if resenas or not vista_previa %}
+                <section class="perfil-seccion" id="opiniones">
+                    <h2>Opiniones{% if resenas_promedio %} <span class="resena-promedio"><span class="resena-estrellas" aria-hidden="true">★</span> {{ resenas_promedio }} <span class="portal-tenue">({{ resenas_con_puntaje }})</span></span>{% endif %}</h2>
+                    {% for r in resenas %}
+                        <article class="resena">
+                            <div class="resena-cabecera">
+                                <strong>{{ r.autor }}</strong>
+                                {% if r.puntaje %}<span class="resena-estrellas" role="img" aria-label="Puntaje: {{ r.puntaje }} de 5">{{ r.estrellas }}</span>{% endif %}
+                                <span class="resena-fecha">{{ r.fecha|date:"d/m/Y" }}{% if r.origen %} · {{ r.origen }}{% endif %}</span>
+                            </div>
+                            <p>{{ r.texto|linebreaksbr }}</p>
+                        </article>
+                    {% empty %}
+                        {% if not vista_previa %}<p class="resena-vacio">Todavía no hay opiniones. Si tuviste sesiones con {{ p.nombre }}, podés dejar la tuya.</p>{% endif %}
+                    {% endfor %}
+                    {% if not vista_previa %}
+                    <details class="resena-form-caja"{% if resena_form.errors %} open{% endif %}>
+                        <summary>Dejar una opinión</summary>
+                        <form method="post" action="{% url 'dejar_resena' pais.slug p.pk %}" class="resena-form">
+                            {% csrf_token %}
+                            {{ resena_form.sitio_web }}
+                            {% for campo in resena_form.visible_fields %}{% if campo.name != 'sitio_web' %}
+                                <div class="resena-campo">
+                                    <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+                                    {{ campo }}
+                                    {% if campo.help_text %}<small>{{ campo.help_text }}</small>{% endif %}
+                                    {% for e in campo.errors %}<small class="resena-error">{{ e }}</small>{% endfor %}
+                                </div>
+                            {% endif %}{% endfor %}
+                            <button type="submit" class="btn-secundario">Enviar opinión</button>
+                            <small>Se publica cuando el profesional la aprueba.</small>
+                        </form>
+                    </details>
+                    {% endif %}
+                </section>
+            {% endif %}
         </div>
 
         <aside class="perfil-aside perfil-area-aside" aria-label="Sesiones y contacto">
